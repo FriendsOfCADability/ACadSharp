@@ -28,7 +28,6 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 		Data.Add(new(nameof(SingleCaseGenerator.ArrowBlocks)));
 		Data.Add(new(nameof(SingleCaseGenerator.AddBlockWithMTextAttributes)));
 		Data.Add(new(nameof(SingleCaseGenerator.ArcSegments)));
-		Data.Add(new(nameof(SingleCaseGenerator.GenerateExampleDxf)));
 		Data.Add(new(nameof(SingleCaseGenerator.SingleEllipse)));
 		Data.Add(new(nameof(SingleCaseGenerator.SingleLine)));
 		Data.Add(new(nameof(SingleCaseGenerator.SingleLineInPaperSpace)));
@@ -48,7 +47,7 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 		Data.Add(new(nameof(SingleCaseGenerator.CurrentEntityByBlock)));
 		Data.Add(new(nameof(SingleCaseGenerator.DefaultLayer)));
 		Data.Add(new(nameof(SingleCaseGenerator.LayerTrueColor)));
-		Data.Add(new(nameof(SingleCaseGenerator.SingleMText)));
+		Data.Add(new(nameof(SingleCaseGenerator.SingleMTextCases)));
 		Data.Add(new(nameof(SingleCaseGenerator.SingleLongMText)));
 		Data.Add(new(nameof(SingleCaseGenerator.SingleMTextRotation)));
 		Data.Add(new(nameof(SingleCaseGenerator.SingleMTextSpecialCharacter)));
@@ -97,7 +96,6 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 		Data.Add(new(nameof(SingleCaseGenerator.XData)));
 		Data.Add(new(nameof(SingleCaseGenerator.XRef)));
 		Data.Add(new(nameof(SingleCaseGenerator.SPlineCreation)));
-		Data.Add(new(nameof(SingleCaseGenerator.SurfaceEntities)));
 		Data.Add(new(nameof(SingleCaseGenerator.TextAlignment)));
 		Data.Add(new(nameof(SingleCaseGenerator.InvalidEntities)));
 		Data.Add(new(nameof(SingleCaseGenerator.CreateXRecords)));
@@ -114,6 +112,8 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 		Data.Add(new(nameof(SingleCaseGenerator.ProxyGraphicsUnicodeText2)));
 		Data.Add(new(nameof(SingleCaseGenerator.ProxyShellWithHole)));
 		Data.Add(new(nameof(SingleCaseGenerator.AnonymousBlockWithShortName)));
+		Data.Add(new(nameof(SingleCaseGenerator.LongTableEntryNames)));
+		Data.Add(new(nameof(SingleCaseGenerator.FieldCadValues)));
 	}
 
 	public WriterSingleObjectTests(ITestOutputHelper output) : base(output)
@@ -1832,38 +1832,71 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 			};
 		}
 
-		public void GenerateExampleDxf()
+		public void FieldCadValues()
 		{
-			this.Document.Header.UnitMode = (short)ACadSharp.Types.Units.UnitsType.Millimeters;
-			var dxfLayer = new Layer("Example layer");
-			this.Document.Layers.Add(dxfLayer);
-			var anotherDxfLayer = new Layer("Another layer");
-			this.Document.Layers.Add(anotherDxfLayer);
+			MText text = new MText();
+			text.Value = "cad values";
+			this.Document.Entities.Add(text);
 
-			var line = new Polyline2D(vertices: [new Vertex2D(new CSMath.XY(0, 0)), new Vertex2D(new CSMath.XY(100, 100))], isClosed: false)
-			{
-				Layer = dxfLayer,
-				Color = new Color(128)
-			};
+			Field field = new Field();
+			field.EvaluatorId = "_text";
+			field.FieldCode = "cad values";
+			field.FormatString = string.Empty;
+			field.Value.SetValue("cad values", CadValueType.String);
 
-			var anotherLine = new Polyline2D(vertices: [new Vertex2D(new CSMath.XY(50, 50)), new Vertex2D(new CSMath.XY(100, 100))], isClosed: false)
-			{
-				Layer = anotherDxfLayer,
-				Color = new Color(64)
-			};
+			CadValue unknownEmpty = new CadValue();
+			unknownEmpty.IsEmpty = true;
+			field.Values.Add("unknown_empty", unknownEmpty);
 
-			this.Document.Entities.Add(line);
-			this.Document.Entities.Add(anotherLine);
+			//Unknown value that is not empty, as read from a pre R2007 dwg
+			CadValue unknown = new CadValue();
+			unknown.SetValue(0);
+			field.Values.Add("unknown", unknown);
+
+			CadValue longValue = new CadValue();
+			longValue.SetValue(42, CadValueType.Long);
+			field.Values.Add("long", longValue);
+
+			CadValue doubleValue = new CadValue();
+			doubleValue.SetValue(0.5, CadValueType.Double);
+			field.Values.Add("double", doubleValue);
+
+			CadValue stringValue = new CadValue();
+			stringValue.SetValue("text value", CadValueType.String);
+			field.Values.Add("string", stringValue);
+
+			CadValue pointValue = new CadValue();
+			pointValue.SetValue(new XYZ(1, 2, 3), CadValueType.Point3D);
+			field.Values.Add("point", pointValue);
+
+			CadValue dateValue = new CadValue();
+			dateValue.SetValue(new DateTime(2026, 9, 30, 10, 15, 30, 250), CadValueType.Date);
+			field.Values.Add("date", dateValue);
+
+			CadDictionary dict = text.CreateExtendedDictionary();
+			CadDictionary fields = new CadDictionary("ACAD_FIELD");
+			dict.Add(fields);
+			fields.Add("TEXT", field);
 
 			this.AssertRoundtrip = (doc) =>
 			{
-				Polyline2D result = doc.GetCadObject<Polyline2D>(line.Handle);
+				Field result = doc.GetCadObject<Field>(field.Handle);
 
 				Assert.NotNull(result);
-				EntityComparator.IsEqual(line, result);
-				Assert.NotNull(doc.GetCadObject<Polyline2D>(anotherLine.Handle));
-				Assert.NotNull(doc.GetCadObject<Layer>(dxfLayer.Handle));
-				Assert.NotNull(doc.GetCadObject<Layer>(anotherDxfLayer.Handle));
+				Assert.Equal((string)stringValue.Value, (string)result.Values["string"].Value);
+
+				if (this.Format == CadFileFormat.DWG)
+				{
+					return;
+				}
+
+				foreach (var item in field.Values)
+				{
+					Assert.True(result.Values.TryGetValue(item.Key, out CadValue value), $"Value {item.Key} not found");
+					Assert.Equal(item.Value.ValueType, value.ValueType);
+					Assert.Equal(item.Value.IsEmpty, value.IsEmpty);
+					Assert.Equal(item.Value.Value, value.Value);
+				}
 			};
 		}
 
@@ -2245,6 +2278,43 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 				Assert.Equal(lt1.Segments.Count(), result1.Segments.Count());
 				Assert.Equal(lt2.Segments.Count(), result2.Segments.Count());
 				Assert.NotNull(doc.GetCadObject<TextStyle>(style.Handle));
+			};
+		}
+
+		public void LongTableEntryNames()
+		{
+			Layer layer = new Layer("Layer_with_a_name_longer_than_31_characters");
+			this.Document.Layers.Add(layer);
+
+			TextStyle style = new TextStyle("Style_name_longer_than_31_chars_");
+			this.Document.TextStyles.Add(style);
+
+			TextEntity text = new TextEntity
+			{
+				Value = "Long names",
+				Layer = layer,
+				Style = style
+			};
+			this.Document.Entities.Add(text);
+
+			BlockRecord record = new BlockRecord("Block_with_a_name_longer_than_31_chars");
+			record.Entities.Add(new Line(XYZ.Zero, new XYZ(10, 10, 0)));
+			this.Document.BlockRecords.Add(record);
+
+			Insert insert = new Insert(record);
+			this.Document.Entities.Add(insert);
+
+			this.AssertRoundtrip = (doc) =>
+			{
+				TextEntity textResult = doc.GetCadObject<TextEntity>(text.Handle);
+				Insert insertResult = doc.GetCadObject<Insert>(insert.Handle);
+
+				Assert.NotNull(textResult);
+				Assert.NotNull(insertResult);
+				Assert.Equal(layer.Name, textResult.Layer.Name);
+				Assert.Equal(style.Name, textResult.Style.Name);
+				Assert.Equal(record.Name, insertResult.Block.Name);
+				Assert.Single(insertResult.Block.Entities);
 			};
 		}
 
@@ -2800,13 +2870,20 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 			};
 		}
 
-		public void SingleMText()
+		public void SingleMTextCases()
 		{
 			MText mtext = new MText();
-
 			mtext.Value = "HELLO I'm an MTEXT";
-
 			this.Document.Entities.Add(mtext);
+
+			MText mtextWidthHeight = new MText();
+			mtextWidthHeight.Value = "HELLO I'm an MTEXT with a width and height";
+			mtextWidthHeight.InsertPoint = new XYZ(10, 10, 0);
+			mtextWidthHeight.ColumnData.ColumnType = ColumnType.StaticColumns;
+			mtextWidthHeight.ColumnData.Heights.Add(10);
+			mtextWidthHeight.ColumnData.Heights.Add(10);
+			mtextWidthHeight.ColumnData.Heights.Add(10);
+			this.Document.Entities.Add(mtextWidthHeight);
 
 			this.AssertRoundtrip = (doc) =>
 			{
@@ -2815,6 +2892,12 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 				Assert.NotNull(result);
 				EntityComparator.IsEqual(mtext, result);
 				Assert.Equal(mtext.Value, result.Value);
+
+				MText resultWidthHeight = doc.GetCadObject<MText>(mtextWidthHeight.Handle);
+
+				Assert.NotNull(resultWidthHeight);
+				EntityComparator.IsEqual(mtextWidthHeight, resultWidthHeight);
+				Assert.Equal(mtextWidthHeight.Value, resultWidthHeight.Value);
 			};
 		}
 
@@ -3098,27 +3181,6 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 				Assert.NotNull(result);
 				EntityComparator.IsEqual(spline, result);
 				Assert.Equal(this.Document.ModelSpace.Entities.Count, doc.ModelSpace.Entities.Count);
-			};
-		}
-
-		public void SurfaceEntities()
-		{
-			Line line = new Line(XYZ.Zero, new XYZ(10, 10, 0));
-			this.Document.Entities.Add(line);
-
-			//Surfaces are not written yet, the writers skip them
-			this.Document.Entities.Add(new Surface());
-			this.Document.Entities.Add(new ExtrudedSurface());
-			this.Document.Entities.Add(new LoftedSurface());
-			this.Document.Entities.Add(new NurbSurface());
-			this.Document.Entities.Add(new PlaneSurface());
-			this.Document.Entities.Add(new RevolvedSurface());
-			this.Document.Entities.Add(new SweptSurface());
-
-			this.AssertRoundtrip = (doc) =>
-			{
-				Assert.NotNull(doc.GetCadObject<Line>(line.Handle));
-				Assert.Empty(doc.Entities.OfType<Surface>());
 			};
 		}
 

@@ -618,13 +618,6 @@ public class DwgReader : CadReaderBase<DwgReaderConfiguration>
 		var reader = new DwgPrototype1bReader(this._fileHeader.AcadVersion, this._builder, sreader);
 		reader.OnNotification += this.onNotificationEvent;
 		reader.Read();
-
-		//Backwards compatibility with older versions of the library
-		//Remove on 3.9.0
-		sreader.Position = 0;
-		var obs = new DwgPrototype1bReader_obsolete(this._fileHeader.AcadVersion, this._builder, sreader);
-		obs.OnNotification += onNotificationEvent;
-		this._document.DataStorage = obs.Read();
 	}
 
 	/// <summary>
@@ -998,15 +991,15 @@ public class DwgReader : CadReaderBase<DwgReaderConfiguration>
 		this.reedSolomonDecoding(compressedData, decodedData, 3, 239);
 
 		//0x00	8	CRC
-		long crc = LittleEndianConverter.Instance.ToInt64(decodedData, 0);
+		long crc = LittleEndianConverter.Instance.ToInt64(decodedData.Take(8).ToArray());
 		//0x08	8	Unknown key
-		long unknownKey = LittleEndianConverter.Instance.ToInt64(decodedData, 8);
+		long unknownKey = LittleEndianConverter.Instance.ToInt64(decodedData.Skip(8).Take(8).ToArray());
 		//0x10	8	Compressed Data CRC
-		long compressedDataCRC = LittleEndianConverter.Instance.ToInt64(decodedData, 16);
+		long compressedDataCRC = LittleEndianConverter.Instance.ToInt64(decodedData.Skip(16).Take(8).ToArray());
 		//0x18	4	ComprLen
-		int comprLen = LittleEndianConverter.Instance.ToInt32(decodedData, 24);
+		int comprLen = LittleEndianConverter.Instance.ToInt32(decodedData.Skip(24).Take(4).ToArray());
 		//0x1C	4	Length2
-		int length2 = LittleEndianConverter.Instance.ToInt32(decodedData, 28);
+		int length2 = LittleEndianConverter.Instance.ToInt32(decodedData.Skip(28).Take(4).ToArray());
 
 		//The decompressed size is a fixed 0x110.
 		byte[] buffer = new byte[0x110];

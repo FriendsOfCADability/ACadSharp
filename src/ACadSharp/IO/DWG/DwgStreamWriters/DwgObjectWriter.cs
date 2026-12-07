@@ -4,6 +4,7 @@ using ACadSharp.Entities;
 using ACadSharp.Entities.AecEntities;
 using ACadSharp.Entities.Mechanical;
 using ACadSharp.Entities.ProxyGraphics;
+using ACadSharp.IO.DWG.DwgStreamWriters;
 using ACadSharp.Objects;
 using ACadSharp.Tables;
 using ACadSharp.Tables.Collections;
@@ -148,10 +149,9 @@ internal partial class DwgObjectWriter : DwgSectionIO
 				return false;
 			case Shape:
 				return this.WriteShapes;
-			case TableEntity when !this.R2010Plus:
 			case Wall:
 			case MechanicalEntity:
-			case Surface:
+			case NurbSurface:
 				this.notify($"Entity type not implemented {entity.GetType().FullName}", NotificationType.NotImplemented);
 				return false;
 			default:
@@ -1470,7 +1470,7 @@ internal partial class DwgObjectWriter : DwgSectionIO
 		if (this.R2013Plus)
 		{
 			//Has DS binary data B If 1 then this object has associated binary data stored in the data store
-			this._writer.WriteBit(false);
+			this._writer.WriteBit(cadObject is ModelerGeometry);
 		}
 
 		if (!noDictionary)
