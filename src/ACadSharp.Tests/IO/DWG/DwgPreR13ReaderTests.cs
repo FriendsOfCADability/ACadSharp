@@ -82,13 +82,10 @@ public class DwgPreR13ReaderTests : CadReaderTestsBase<DwgReader>
 
 	[Theory]
 	[MemberData(nameof(DwgPreR13FilePaths))]
-	public void ReadCrcEnabledTest(FileModel test)
+	public void ReadCrcTest(FileModel test)
 	{
-		DwgReaderConfiguration configuration = new DwgReaderConfiguration();
-		configuration.CrcCheck = true;
-
 		List<NotificationEventArgs> notifications = new();
-		DwgReader.Read(test.Path, configuration, (sender, e) => notifications.Add(e));
+		DwgReader.Read(test.Path, (sender, e) => notifications.Add(e));
 
 		Assert.DoesNotContain(notifications, n => n.Message.StartsWith("Invalid crc"));
 	}

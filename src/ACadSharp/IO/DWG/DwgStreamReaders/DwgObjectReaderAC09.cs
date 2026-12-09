@@ -77,7 +77,7 @@ internal partial class DwgObjectReaderAC09 : DwgSectionIO
 
 	private void checkCrc(long start, long length, string name)
 	{
-		if (!this.R11Plus || !this._builder.Configuration.CrcCheck)
+		if (!this.R11Plus)
 		{
 			return;
 		}
