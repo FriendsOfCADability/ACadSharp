@@ -748,6 +748,25 @@ internal partial class DwgObjectReader : DwgSectionIO
 			//1 = top, 2 = right, 4 = bottom, 8 = left.
 			cell.VirtualEdgeFlag = this._mergedReaders.ReadByte();
 
+			//A virtual edge has no border overrides: its override flags can still be set,
+			//but the color, lineweight and visibility of that edge are not stored.
+			if ((cell.VirtualEdgeFlag & 1) != 0)
+			{
+				flags &= ~(CellOverrideFlags.TopGridColor | CellOverrideFlags.TopGridLineWeight | CellOverrideFlags.TopVisibility);
+			}
+			if ((cell.VirtualEdgeFlag & 2) != 0)
+			{
+				flags &= ~(CellOverrideFlags.RightGridColor | CellOverrideFlags.RightGridLineWeight | CellOverrideFlags.RightVisibility);
+			}
+			if ((cell.VirtualEdgeFlag & 4) != 0)
+			{
+				flags &= ~(CellOverrideFlags.BottomGridColor | CellOverrideFlags.BottomGridLineWeight | CellOverrideFlags.BottomVisibility);
+			}
+			if ((cell.VirtualEdgeFlag & 8) != 0)
+			{
+				flags &= ~(CellOverrideFlags.LeftGridColor | CellOverrideFlags.LeftGridLineWeight | CellOverrideFlags.LeftVisibility);
+			}
+
 			if (flags.HasFlag(CellOverrideFlags.CellAlignment))
 			{
 				//Cell alignment RS 170 Present only if bit 0x01 is set in cell flag
