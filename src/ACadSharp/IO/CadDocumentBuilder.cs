@@ -143,8 +143,9 @@ internal abstract class CadDocumentBuilder
 		{
 			template.Build(this);
 		}
-		else
+		else if (this.Version >= ACadVersion.AC1012 || table is not BlockRecordsTable)
 		{
+			//Files before R13 have no block record table
 			this.Notify($"Table {table.ObjectName} not found in the document", NotificationType.Warning);
 		}
 	}

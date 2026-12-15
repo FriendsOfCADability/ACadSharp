@@ -50,6 +50,11 @@ public static class DxfFileToken
 
 	public const string Entity3DFace = "3DFACE";
 
+	/// <summary>
+	/// Line with a Z coordinate, written up to R10. Later versions write it as <see cref="EntityLine"/>.
+	/// </summary>
+	public const string Entity3DLine = "3DLINE";
+
 	public const string Entity3DSolid = "3DSOLID";
 
 	public const string EntityAecWall = "AEC_WALL";

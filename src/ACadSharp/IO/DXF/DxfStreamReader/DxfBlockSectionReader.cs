@@ -81,8 +81,9 @@ internal class DxfBlockSectionReader : DxfSectionReaderBase
 					{
 						record.BlockEntity = blckEntity;
 					}
-					else if (record == null)
+					else if (record == null && !this.isPreR13)
 					{
+						//Files before R13 have no block record table, the record is created from the block
 						this._builder.Notify($"Block record [{name}] not found at line {this._reader.Position}", NotificationType.Warning);
 					}
 					break;
