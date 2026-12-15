@@ -29,11 +29,6 @@ internal abstract class DxfSectionReaderBase
 	//Avoid to move the reader to the next line
 	protected bool lockPointer = false;
 
-	/// <summary>
-	/// Files before R13 have neither subclass markers nor owner handles, and so do the files without a known version.
-	/// </summary>
-	protected bool isPreR13 { get { return this._builder.Version < ACadVersion.AC1012; } }
-
 	public DxfSectionReaderBase(IDxfStreamReader reader, DxfDocumentBuilder builder)
 	{
 		this._reader = reader;
@@ -1365,13 +1360,12 @@ internal abstract class DxfSectionReaderBase
 		CadInsertTemplate template = new CadInsertTemplate();
 		this.readEntityCodes<Insert>(template, this.readInsert);
 
-		if (!this.isPreR13 || !template.HasAtts)
+		if (this._builder.Version >= ACadVersion.AC1012 || !template.HasAtts)
 		{
 			return template;
 		}
 
-		//Files before R13 have no owner handles: the attributes of an insert
-		//are the entities that follow it, up to the end of the sequence.
+		//Files before R13 have no owner handles, the attributes are the entities that follow the insert
 		Insert insert = (Insert)template.CadObject;
 		while (this._reader.Code == 0 && this._reader.ValueAsString == DxfFileToken.EntityAttribute)
 		{
@@ -1398,10 +1392,10 @@ internal abstract class DxfSectionReaderBase
 
 	private CadEntityTemplate readLegacyPolyline()
 	{
-		//Files before R13 have no subclass markers: the flags tell which kind of polyline it is,
-		//and they can come after the codes that depend on it, so the codes are read first.
-		Polyline2D source = new Polyline2D();
-		CadPolyLineTemplate template = new CadPolyLineTemplate(source);
+		//Files before R13 have no subclass markers, the flags tell the type of polyline.
+		//The flags can follow the codes that depend on the type, so the entity is read first.
+		Polyline2D polyline = new Polyline2D();
+		CadPolyLineTemplate template = new CadPolyLineTemplate(polyline);
 		short[] meshValues = new short[4];
 		this.readEntityCodes<Polyline2D>(template, (t, map, subclass) =>
 		{
@@ -1419,14 +1413,13 @@ internal abstract class DxfSectionReaderBase
 			}
 		});
 
-		PolylineFlags flags = source.Flags;
-		if (flags.HasFlag(PolylineFlags.PolyfaceMesh))
+		if (polyline.Flags.HasFlag(PolylineFlags.PolyfaceMesh))
 		{
-			this.setLegacyPolyline(template, source, new PolyfaceMesh());
+			this.setLegacyPolyline(template, polyline, new PolyfaceMesh());
 		}
-		else if (flags.HasFlag(PolylineFlags.PolygonMesh))
+		else if (polyline.Flags.HasFlag(PolylineFlags.PolygonMesh))
 		{
-			this.setLegacyPolyline(template, source, new PolygonMesh
+			this.setLegacyPolyline(template, polyline, new PolygonMesh
 			{
 				MVertexCount = meshValues[0],
 				NVertexCount = meshValues[1],
@@ -1434,59 +1427,26 @@ internal abstract class DxfSectionReaderBase
 				NSmoothSurfaceDensity = meshValues[3],
 			});
 		}
-		else if (flags.HasFlag(PolylineFlags.Polyline3D))
+		else if (polyline.Flags.HasFlag(PolylineFlags.Polyline3D))
 		{
-			this.setLegacyPolyline(template, source, new Polyline3D());
+			this.setLegacyPolyline(template, polyline, new Polyline3D());
 		}
 
 		while (this._reader.Code == 0 && this._reader.ValueAsString == DxfFileToken.EntityVertex)
 		{
 			CadVertexTemplate vertexTemplate = this.readLegacyVertex(template.CadObject);
 
-			switch (template.CadObject)
-			{
-				case PolyfaceMesh mesh when vertexTemplate.CadObject is VertexFaceRecord face:
-					mesh.Faces.Add(face);
-					break;
-				case PolyfaceMesh mesh:
-					mesh.Vertices.Add((VertexFaceMesh)vertexTemplate.CadObject);
-					break;
-				case PolygonMesh mesh:
-					mesh.Vertices.Add((PolygonMeshVertex)vertexTemplate.CadObject);
-					break;
-				case Polyline3D pline3d:
-					pline3d.Vertices.Add((Vertex3D)vertexTemplate.CadObject);
-					break;
-				case Polyline2D pline2d:
-					pline2d.Vertices.Add((Vertex2D)vertexTemplate.CadObject);
-					break;
-			}
-
+			template.AddVertices(this._builder, vertexTemplate.CadObject);
 			this._builder.AddTemplate(vertexTemplate);
 		}
 
-		if (this._reader.Code == 0 && this._reader.ValueAsString == DxfFileToken.EndSequence)
+		while (this._reader.Code == 0 && this._reader.ValueAsString == DxfFileToken.EndSequence)
 		{
-			Seqend seqend = new Seqend();
-			CadEntityTemplate<Seqend> seqendTemplate = new CadEntityTemplate<Seqend>(seqend);
+			var seqend = new Seqend();
+			var seqendTemplate = new CadEntityTemplate<Seqend>(seqend);
 			this.readEntityCodes<Seqend>(seqendTemplate, this.readEntitySubclassMap);
 
-			switch (template.CadObject)
-			{
-				case PolyfaceMesh mesh:
-					mesh.Vertices.Seqend = seqend;
-					break;
-				case PolygonMesh mesh:
-					mesh.Vertices.Seqend = seqend;
-					break;
-				case Polyline3D pline3d:
-					pline3d.Vertices.Seqend = seqend;
-					break;
-				case Polyline2D pline2d:
-					pline2d.Vertices.Seqend = seqend;
-					break;
-			}
-
+			template.SetSeqend(this._builder, seqend);
 			this._builder.AddTemplate(seqendTemplate);
 		}
 
@@ -1495,9 +1455,9 @@ internal abstract class DxfSectionReaderBase
 
 	private CadVertexTemplate readLegacyVertex(Entity polyline)
 	{
-		//The vertex is read as a 2D vertex, the kind it really is depends on the polyline and on its flags.
-		Vertex2D source = new Vertex2D();
-		CadVertexTemplate template = new CadVertexTemplate(source);
+		//The type of vertex depends on the polyline and on the flags
+		Vertex2D vertex = new Vertex2D();
+		CadVertexTemplate template = new CadVertexTemplate(vertex);
 		short[] indexes = new short[4];
 		this.readEntityCodes<Vertex2D>(template, (t, map, subclass) =>
 		{
@@ -1517,8 +1477,8 @@ internal abstract class DxfSectionReaderBase
 
 		switch (polyline)
 		{
-			case PolyfaceMesh when source.Flags.HasFlag(VertexFlags.PolyFaceMeshVertex)
-				&& !source.Flags.HasFlag(VertexFlags.PolygonMesh3D):
+			case PolyfaceMesh when vertex.Flags.HasFlag(VertexFlags.PolyFaceMeshVertex)
+				&& !vertex.Flags.HasFlag(VertexFlags.PolygonMesh3D):
 				template.SetVertexObject(new VertexFaceRecord
 				{
 					Index1 = indexes[0],
@@ -2119,7 +2079,7 @@ internal abstract class DxfSectionReaderBase
 
 	private CadEntityTemplate readPolyline()
 	{
-		if (this.isPreR13)
+		if (this._builder.Version < ACadVersion.AC1012)
 		{
 			return this.readLegacyPolyline();
 		}
