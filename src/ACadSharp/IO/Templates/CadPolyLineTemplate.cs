@@ -35,7 +35,7 @@ namespace ACadSharp.IO.Templates
 			this.CadObject = polyLine;
 		}
 
-		protected void addVertices(CadDocumentBuilder builder, params IEnumerable<Entity> vertices)
+		public void AddVertices(CadDocumentBuilder builder, params IEnumerable<Entity> vertices)
 		{
 			switch (this.CadObject)
 			{
@@ -68,13 +68,13 @@ namespace ACadSharp.IO.Templates
 
 			if (builder.TryGetCadObject<Seqend>(this.SeqendHandle, out Seqend seqend))
 			{
-				this.setSeqend(builder, seqend);
+				this.SetSeqend(builder, seqend);
 			}
 
 			if (this.FirstVertexHandle.HasValue)
 			{
 				IEnumerable<Vertex> vertices = this.getEntitiesCollection<Vertex>(builder, this.FirstVertexHandle.Value, this.LastVertexHandle.Value);
-				this.addVertices(builder, vertices);
+				this.AddVertices(builder, vertices);
 			}
 			else
 			{
@@ -88,11 +88,11 @@ namespace ACadSharp.IO.Templates
 					{
 						if (builder.TryGetCadObject(handle, out Vertex v))
 						{
-							this.addVertices(builder, v);
+							this.AddVertices(builder, v);
 						}
 						else if (builder.TryGetCadObject(handle, out Seqend s))
 						{
-							this.setSeqend(builder, s);
+							this.SetSeqend(builder, s);
 						}
 						else
 						{
@@ -103,7 +103,7 @@ namespace ACadSharp.IO.Templates
 			}
 		}
 
-		protected void setSeqend(CadDocumentBuilder builder, Seqend seqend)
+		public void SetSeqend(CadDocumentBuilder builder, Seqend seqend)
 		{
 			switch (this.CadObject)
 			{

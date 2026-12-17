@@ -50,6 +50,8 @@ public static class DxfFileToken
 
 	public const string Entity3DFace = "3DFACE";
 
+	public const string Entity3DLine = "3DLINE";
+
 	public const string Entity3DSolid = "3DSOLID";
 
 	public const string EntityAecWall = "AEC_WALL";

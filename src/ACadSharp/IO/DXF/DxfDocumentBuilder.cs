@@ -38,6 +38,14 @@ internal class DxfDocumentBuilder : CadDocumentBuilder
 
 		this.BuildTables();
 
+		if (this.Version < ACadVersion.AC1012)
+		{
+			//Files before R13 do not list the ByLayer and ByBlock linetypes in the table,
+			//but their entities reference them by name.
+			this.LineTypesTable.TryAdd(LineType.ByLayer);
+			this.LineTypesTable.TryAdd(LineType.ByBlock);
+		}
+
 		this.buildDictionaries();
 
 		//Assign the owners for the different objects

@@ -311,6 +311,7 @@ internal abstract class DxfSectionReaderBase
 			case DxfFileToken.EntityLeader:
 				return this.readEntityCodes<Leader>(new CadLeaderTemplate(), this.readLeader);
 			case DxfFileToken.EntityLine:
+			case DxfFileToken.Entity3DLine:
 				return this.readEntityCodes<Line>(new CadEntityTemplate<Line>(), this.readEntitySubclassMap);
 			case DxfFileToken.EntityLwPolyline:
 				return this.readEntityCodes<LwPolyline>(new CadEntityTemplate<LwPolyline>(), this.readLwPolyline);
@@ -319,7 +320,7 @@ internal abstract class DxfSectionReaderBase
 			case DxfFileToken.EntityHatch:
 				return this.readEntityCodes<Hatch>(new CadHatchTemplate(), this.readHatch);
 			case DxfFileToken.EntityInsert:
-				return this.readEntityCodes<Insert>(new CadInsertTemplate(), this.readInsert);
+				return this.readInsertEntity();
 			case DxfFileToken.EntityMText:
 				return this.readEntityCodes<MText>(new CadTextEntityTemplate(new MText()), this.readTextEntity);
 			case DxfFileToken.EntityMLine:
@@ -1310,7 +1311,9 @@ internal abstract class DxfSectionReaderBase
 				this.currentSubclass = this._reader.ValueAsString;
 				map.SubClasses.TryAdd(this._reader.ValueAsString, map.SubClasses[DxfSubclassMarker.Insert]);
 				return true;
+			//Attributes follow flag
 			case 66:
+				tmp.HasAtts = this._reader.ValueAsBool;
 				return true;
 			default:
 				return this.tryAssignCurrentValue(template.CadObject, map);
@@ -1352,27 +1355,89 @@ internal abstract class DxfSectionReaderBase
 		}
 	}
 
+	private CadEntityTemplate readInsertEntity()
+	{
+		CadInsertTemplate template = new CadInsertTemplate();
+		this.readEntityCodes<Insert>(template, this.readInsert);
+
+		if (this._builder.Version >= ACadVersion.AC1012 || !template.HasAtts)
+		{
+			return template;
+		}
+
+		//Files before R13 have no owner handles, the attributes are the entities that follow the insert
+		Insert insert = (Insert)template.CadObject;
+		while (this._reader.Code == 0 && this._reader.ValueAsString == DxfFileToken.EntityAttribute)
+		{
+			AttributeEntity att = new AttributeEntity();
+			CadAttributeTemplate attTemplate = new CadAttributeTemplate(att);
+			this.readEntityCodes<AttributeEntity>(attTemplate, this.readAttributeDefinition);
+
+			insert.Attributes.Add(att);
+			this._builder.AddTemplate(attTemplate);
+		}
+
+		if (this._reader.Code == 0 && this._reader.ValueAsString == DxfFileToken.EndSequence)
+		{
+			Seqend seqend = new Seqend();
+			CadEntityTemplate<Seqend> seqendTemplate = new CadEntityTemplate<Seqend>(seqend);
+			this.readEntityCodes<Seqend>(seqendTemplate, this.readEntitySubclassMap);
+
+			insert.Attributes.Seqend = seqend;
+			this._builder.AddTemplate(seqendTemplate);
+		}
+
+		return template;
+	}
+
 	private CadEntityTemplate readLegacyPolyline()
 	{
-		var polyline = new Polyline2D();
+		//Files before R13 have no subclass markers, the flags tell the type of polyline.
+		//The flags can follow the codes that depend on the type, so the entity is read first.
+		Polyline2D polyline = new Polyline2D();
 		CadPolyLineTemplate template = new CadPolyLineTemplate(polyline);
-		this.readEntityCodes<Polyline2D>(template, this.readPolyline);
+		short[] meshValues = new short[4];
+		this.readEntityCodes<Polyline2D>(template, (t, map, subclass) =>
+		{
+			switch (this._reader.Code)
+			{
+				//M and N vertex count, M and N smooth surface density
+				case 71:
+				case 72:
+				case 73:
+				case 74:
+					meshValues[this._reader.Code - 71] = this._reader.ValueAsShort;
+					return true;
+				default:
+					return this.readPolyline(t, map, subclass);
+			}
+		});
+
+		if (polyline.Flags.HasFlag(PolylineFlags.PolyfaceMesh))
+		{
+			this.setLegacyPolyline(template, polyline, new PolyfaceMesh());
+		}
+		else if (polyline.Flags.HasFlag(PolylineFlags.PolygonMesh))
+		{
+			this.setLegacyPolyline(template, polyline, new PolygonMesh
+			{
+				MVertexCount = meshValues[0],
+				NVertexCount = meshValues[1],
+				MSmoothSurfaceDensity = meshValues[2],
+				NSmoothSurfaceDensity = meshValues[3],
+			});
+		}
+		else if (polyline.Flags.HasFlag(PolylineFlags.Polyline3D))
+		{
+			this.setLegacyPolyline(template, polyline, new Polyline3D());
+		}
 
 		while (this._reader.Code == 0 && this._reader.ValueAsString == DxfFileToken.EntityVertex)
 		{
-			Vertex2D v = new Vertex2D();
-			CadVertexTemplate vertexTemplate = new CadVertexTemplate(v);
-			this.readEntityCodes<Vertex2D>(vertexTemplate, this.readVertex);
+			CadVertexTemplate vertexTemplate = this.readLegacyVertex(template.CadObject);
 
-			if (vertexTemplate.Vertex.Handle == 0)
-			{
-				polyline.Vertices.Add(v);
-			}
-			else
-			{
-				template.OwnedObjectsHandlers.Add(vertexTemplate.Vertex.Handle);
-				this._builder.AddTemplate(vertexTemplate);
-			}
+			template.AddVertices(this._builder, vertexTemplate.CadObject);
+			this._builder.AddTemplate(vertexTemplate);
 		}
 
 		while (this._reader.Code == 0 && this._reader.ValueAsString == DxfFileToken.EndSequence)
@@ -1381,10 +1446,73 @@ internal abstract class DxfSectionReaderBase
 			var seqendTemplate = new CadEntityTemplate<Seqend>(seqend);
 			this.readEntityCodes<Seqend>(seqendTemplate, this.readEntitySubclassMap);
 
-			polyline.Vertices.Seqend = seqend;
+			template.SetSeqend(this._builder, seqend);
+			this._builder.AddTemplate(seqendTemplate);
 		}
 
 		return template;
+	}
+
+	private CadVertexTemplate readLegacyVertex(Entity polyline)
+	{
+		//The type of vertex depends on the polyline and on the flags
+		Vertex2D vertex = new Vertex2D();
+		CadVertexTemplate template = new CadVertexTemplate(vertex);
+		short[] indexes = new short[4];
+		this.readEntityCodes<Vertex2D>(template, (t, map, subclass) =>
+		{
+			switch (this._reader.Code)
+			{
+				//Vertex indexes of the face record
+				case 71:
+				case 72:
+				case 73:
+				case 74:
+					indexes[this._reader.Code - 71] = this._reader.ValueAsShort;
+					return true;
+				default:
+					return this.readVertex(t, map, subclass);
+			}
+		});
+
+		switch (polyline)
+		{
+			case PolyfaceMesh when vertex.Flags.HasFlag(VertexFlags.PolyFaceMeshVertex)
+				&& !vertex.Flags.HasFlag(VertexFlags.PolygonMesh3D):
+				template.SetVertexObject(new VertexFaceRecord
+				{
+					Index1 = indexes[0],
+					Index2 = indexes[1],
+					Index3 = indexes[2],
+					Index4 = indexes[3],
+				});
+				break;
+			case PolyfaceMesh:
+				template.SetVertexObject(new VertexFaceMesh());
+				break;
+			case PolygonMesh:
+				template.SetVertexObject(new PolygonMeshVertex());
+				break;
+			case Polyline3D:
+				template.SetVertexObject(new Vertex3D());
+				break;
+		}
+
+		return template;
+	}
+
+	private void setLegacyPolyline<T>(CadPolyLineTemplate template, Polyline2D source, Polyline<T> polyline)
+		where T : Entity, IVertex
+	{
+		polyline.Flags = source.Flags;
+		polyline.Elevation = source.Elevation;
+		polyline.Thickness = source.Thickness;
+		polyline.Normal = source.Normal;
+		polyline.StartWidth = source.StartWidth;
+		polyline.EndWidth = source.EndWidth;
+		polyline.SmoothSurface = source.SmoothSurface;
+
+		template.SetPolyLineObject(polyline);
 	}
 
 	private bool readLoftedSurface(CadEntityTemplate template, DxfMap map, string subclass = null)
@@ -1951,8 +2079,7 @@ internal abstract class DxfSectionReaderBase
 
 	private CadEntityTemplate readPolyline()
 	{
-		if (this._builder.Version == ACadVersion.Unknown
-			|| this._builder.Version == ACadVersion.AC1009)
+		if (this._builder.Version < ACadVersion.AC1012)
 		{
 			return this.readLegacyPolyline();
 		}
