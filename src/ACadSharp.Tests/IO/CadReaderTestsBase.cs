@@ -30,6 +30,12 @@ public abstract class CadReaderTestsBase<T> : IOTestsBase
 			return;
 		}
 
+		if (test.FileVersion == ACadVersion.AC1012)
+		{
+			//There is no document tree to compare the R13 sample with
+			return;
+		}
+
 		CadDocument doc = this.getDocument(test, false);
 
 		this._docIntegrity.AssertDocumentContent(doc);
@@ -71,6 +77,12 @@ public abstract class CadReaderTestsBase<T> : IOTestsBase
 		if (test.FileVersion < ACadVersion.AC1012)
 		{
 			//Older version do not keep the handles for tables and other objects like block_records
+			return;
+		}
+
+		if (test.FileVersion == ACadVersion.AC1012)
+		{
+			//There is no document tree to compare the R13 sample with
 			return;
 		}
 

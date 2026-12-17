@@ -35,7 +35,8 @@ public class MultiLeaderTests : IOTestsBase
 			doc = DwgReader.Read(test.Path);
 		}
 
-		if (doc.Header.Version <= ACadVersion.AC1009)
+		//The R13 sample has block references in place of the multileaders
+		if (doc.Header.Version <= ACadVersion.AC1012)
 			return;
 
 		MultiLeader multiLeader;

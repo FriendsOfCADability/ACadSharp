@@ -38,7 +38,8 @@ public class LoadPatternsTests : IOTestsBase
 	{
 		CadDocument doc =this.readDocument(test);
 
-		if(doc.Header.Version <= ACadVersion.AC1009)
+		//The R13 sample has block references in place of the hatches
+		if (doc.Header.Version <= ACadVersion.AC1012)
 		{
 			return;
 		}
