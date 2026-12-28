@@ -116,6 +116,7 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 		Data.Add(new(nameof(SingleCaseGenerator.SingleMaterial)));
 		Data.Add(new(nameof(SingleCaseGenerator.LeaderWithArrowHead)));
 		Data.Add(new(nameof(SingleCaseGenerator.SortedXRecords)));
+		Data.Add(new(nameof(SingleCaseGenerator.LargeDictionary)));
 		Data.Add(new(nameof(SingleCaseGenerator.ProxyEntityTrueColor)));
 		Data.Add(new(nameof(SingleCaseGenerator.ProxyGraphics)));
 		Data.Add(new(nameof(SingleCaseGenerator.ProxyGraphicsLwPolyline)));
@@ -125,6 +126,8 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 		Data.Add(new(nameof(SingleCaseGenerator.AnonymousBlockWithShortName)));
 		Data.Add(new(nameof(SingleCaseGenerator.LongTableEntryNames)));
 		Data.Add(new(nameof(SingleCaseGenerator.FieldCadValues)));
+		Data.Add(new(nameof(SingleCaseGenerator.SingleSurface)));
+		Data.Add(new(nameof(SingleCaseGenerator.SingleOle2Frame)));
 	}
 
 	public WriterSingleObjectTests(ITestOutputHelper output) : base(output)
@@ -1282,63 +1285,6 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 			};
 		}
 
-		public void LayoutPreservesOrthographicUcs()
-		{
-			Layout layout = new Layout("Orthographic")
-			{
-				UcsOrthographicType = OrthographicType.Left
-			};
-			this.Document.Layouts.Add(layout);
-
-			this.AssertRoundtrip = doc =>
-			{
-				Layout written = doc.GetCadObject<Layout>(layout.Handle);
-				Assert.NotNull(written);
-				Assert.Equal(OrthographicType.Left, written.UcsOrthographicType);
-     	};
-		}
-    
-		public void ViewportPreservesOrthographicUcs()
-		{
-			Viewport viewport = new Viewport
-			{
-				Center = new XYZ(100, 100, 0),
-				Width = 50,
-				Height = 50,
-				UcsOrthographicType = OrthographicType.Right
-			};
-			this.Document.PaperSpace.Layout.AddViewport(viewport);
-
-			this.AssertRoundtrip = doc =>
-			{
-				Viewport written = doc.GetCadObject<Viewport>(viewport.Handle);
-				Assert.NotNull(written);
-				OrthographicType expected = this.Format == CadFileFormat.DWG && doc.Header.Version < ACadVersion.AC1015
-					? OrthographicType.None : OrthographicType.Right;
-				Assert.Equal(expected, written.UcsOrthographicType);
-			};
-		}
-
-		public void PreservesXDataLayerReference()
-		{
-			Line entity = new Line(XYZ.Zero, XYZ.AxisX);
-			AppId app = new AppId("LAYER_APP");
-			this.Document.AppIds.Add(app);
-
-			Layer layer = new Layer("app_layer");
-			this.Document.Layers.Add(layer);
-			entity.ExtendedData.Add(app, new[] { new ExtendedDataLayer(layer.Handle) });
-			this.Document.Entities.Add(entity);
-
-			this.AssertRoundtrip = doc =>
-			{
-				Entity result = Assert.Single(doc.Entities);
-				Assert.True(result.ExtendedData.TryGet("LAYER_APP", out ExtendedData data));
-				ExtendedDataLayer reference = Assert.IsType<ExtendedDataLayer>(Assert.Single(data.Records));
-				Assert.Equal("app_layer", reference.ResolveReference(doc).Name, ignoreCase: true);
-			};
-		}
-
 		public void Deserialize(IXunitSerializationInfo info)
 		{
 			this.Name = info.GetValue<string>(nameof(this.Name));
@@ -2041,55 +1987,6 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 			};
 		}
 
-		public void HatchWithEntities()
-		{
-			Hatch hatch = new Hatch();
-			hatch.IsSolid = true;
-
-			Circle c = new Circle
-			{
-				Radius = 5
-			};
-
-			hatch.Paths.Add(new Hatch.BoundaryPath(c));
-
-			this.Document.Entities.Add(hatch);
-			this.Document.Entities.Add(c);
-
-			hatch = new Hatch();
-			hatch.IsSolid = true;
-
-			hatch.Paths.Add(new Hatch.BoundaryPath(new Arc
-			{
-				Radius = 5,
-				Center = new XYZ(10, 10, 0)
-			}));
-
-			this.Document.Entities.Add(hatch);
-
-			hatch = new Hatch();
-			hatch.IsSolid = true;
-
-			hatch.Paths.Add(new Hatch.BoundaryPath(new Line
-			{
-				StartPoint = XYZ.Zero,
-				EndPoint = new XYZ(10, 10, 0)
-			}));
-
-			this.Document.Entities.Add(hatch);
-
-			this.AssertRoundtrip = (doc) =>
-			{
-				Hatch result = doc.GetCadObject<Hatch>(hatch.Handle);
-				Circle circleResult = doc.GetCadObject<Circle>(c.Handle);
-
-				Assert.NotNull(result);
-				Assert.NotNull(circleResult);
-				EntityComparator.IsEqual(c, circleResult);
-				Assert.Equal(this.Document.ModelSpace.Entities.Count, doc.ModelSpace.Entities.Count);
-			};
-		}
-
 		public void HatchNormalizesBoundaryAngles()
 		{
 			// start, end, expected start, expected end (degrees)
@@ -2169,6 +2066,55 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 					Assert.True(arc.CounterClockWise);
 					Assert.False(ellipse.CounterClockWise);
 				}
+			};
+		}
+
+		public void HatchWithEntities()
+		{
+			Hatch hatch = new Hatch();
+			hatch.IsSolid = true;
+
+			Circle c = new Circle
+			{
+				Radius = 5
+			};
+
+			hatch.Paths.Add(new Hatch.BoundaryPath(c));
+
+			this.Document.Entities.Add(hatch);
+			this.Document.Entities.Add(c);
+
+			hatch = new Hatch();
+			hatch.IsSolid = true;
+
+			hatch.Paths.Add(new Hatch.BoundaryPath(new Arc
+			{
+				Radius = 5,
+				Center = new XYZ(10, 10, 0)
+			}));
+
+			this.Document.Entities.Add(hatch);
+
+			hatch = new Hatch();
+			hatch.IsSolid = true;
+
+			hatch.Paths.Add(new Hatch.BoundaryPath(new Line
+			{
+				StartPoint = XYZ.Zero,
+				EndPoint = new XYZ(10, 10, 0)
+			}));
+
+			this.Document.Entities.Add(hatch);
+
+			this.AssertRoundtrip = (doc) =>
+			{
+				Hatch result = doc.GetCadObject<Hatch>(hatch.Handle);
+				Circle circleResult = doc.GetCadObject<Circle>(c.Handle);
+
+				Assert.NotNull(result);
+				Assert.NotNull(circleResult);
+				EntityComparator.IsEqual(c, circleResult);
+				Assert.Equal(this.Document.ModelSpace.Entities.Count, doc.ModelSpace.Entities.Count);
 			};
 		}
 
@@ -2322,6 +2268,22 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 				Assert.NotNull(result);
 				Assert.Equal(layer.Name, result.Name);
 				Assert.Equal(layer.Color, result.Color);
+			};
+		}
+
+		public void LayoutPreservesOrthographicUcs()
+		{
+			Layout layout = new Layout("Orthographic")
+			{
+				UcsOrthographicType = OrthographicType.Left
+			};
+			this.Document.Layouts.Add(layout);
+
+			this.AssertRoundtrip = doc =>
+			{
+				Layout written = doc.GetCadObject<Layout>(layout.Handle);
+				Assert.NotNull(written);
+				Assert.Equal(OrthographicType.Left, written.UcsOrthographicType);
 			};
 		}
 
@@ -2703,6 +2665,26 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 			};
 		}
 
+		public void PreservesXDataLayerReference()
+		{
+			Line entity = new Line(XYZ.Zero, XYZ.AxisX);
+			AppId app = new AppId("LAYER_APP");
+			this.Document.AppIds.Add(app);
+
+			Layer layer = new Layer("app_layer");
+			this.Document.Layers.Add(layer);
+			entity.ExtendedData.Add(app, new[] { new ExtendedDataLayer(layer.Handle) });
+			this.Document.Entities.Add(entity);
+
+			this.AssertRoundtrip = doc =>
+			{
+				Entity result = Assert.Single(doc.Entities);
+				Assert.True(result.ExtendedData.TryGet("LAYER_APP", out ExtendedData data));
+				ExtendedDataLayer reference = Assert.IsType<ExtendedDataLayer>(Assert.Single(data.Records));
+				Assert.Equal("app_layer", reference.ResolveReference(doc).Name, ignoreCase: true);
+			};
+		}
+
 		public void ProxyEntityTrueColor()
 		{
 			ProxyEntity proxy = new ProxyEntity();
@@ -2896,6 +2878,25 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 				Assert.Equal(shell.Holes, resultShell.Holes);
 				Assert.Equal(shell.EdgeTraits.Colors, resultShell.EdgeTraits.Colors);
 				Assert.Equal(shell.FaceTraits.Colors, resultShell.FaceTraits.Colors);
+			};
+		}
+
+		public void RasterVariablesPreservesImageUnits()
+		{
+			const string key = "ACAD_IMAGE_VARS";
+			RasterVariables variables = new RasterVariables
+			{
+				DisplayQuality = ImageDisplayQuality.High,
+				Units = ImageUnits.Inches
+			};
+			this.Document.RootDictionary.Add(key, variables);
+
+			this.AssertRoundtrip = (doc) =>
+			{
+				RasterVariables result = doc.RootDictionary.GetEntry<RasterVariables>(key);
+				Assert.NotNull(result);
+				Assert.Equal(variables.DisplayQuality, result.DisplayQuality);
+				Assert.Equal(variables.Units, result.Units);
 			};
 		}
 
@@ -3271,6 +3272,18 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 			};
 		}
 
+		public void SingleOle2Frame()
+		{
+			this.Document.Entities.Add(new Ole2Frame { BinaryData = new byte[300] });
+
+			this.AssertRoundtrip = (doc) =>
+			{
+				Ole2Frame result = doc.GetCadObject<Ole2Frame>(doc.Entities.First().Handle);
+				Assert.NotNull(result);
+				Assert.Equal(300, result.BinaryData.Length);
+			};
+		}
+
 		public void SinglePdfUnderlay()
 		{
 			var definition = new PdfUnderlayDefinition();
@@ -3318,25 +3331,6 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 			};
 		}
 
-		public void RasterVariablesPreservesImageUnits()
-		{
-			const string key = "ACAD_IMAGE_VARS";
-			RasterVariables variables = new RasterVariables
-			{
-				DisplayQuality = ImageDisplayQuality.High,
-				Units = ImageUnits.Inches
-			};
-			this.Document.RootDictionary.Add(key, variables);
-
-			this.AssertRoundtrip = (doc) =>
-			{
-				RasterVariables result = doc.RootDictionary.GetEntry<RasterVariables>(key);
-				Assert.NotNull(result);
-				Assert.Equal(variables.DisplayQuality, result.DisplayQuality);
-				Assert.Equal(variables.Units, result.Units);
-			};
-		}
-
 		public void SingleRasterImage()
 		{
 			ImageDefinition definition = new ImageDefinition();
@@ -3365,6 +3359,69 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 				EntityComparator.IsEqual(raster, result);
 				Assert.NotNull(result.Definition);
 				Assert.Equal(definition.Name, result.Definition.Name);
+			};
+		}
+
+		public void SingleSurface()
+		{
+			Surface surface = new Surface();
+			surface.SetAcisText(string.Join("\n",
+				"400 42 1 0",
+				"16 Autodesk AutoCAD 20 ASM 230.7.0.65535 NT 24 Tue Dec  2 10:27:20 2025",
+				"25.39999999999999858 9.999999999999999547e-07 1.000000000000000036e-10",
+				"body $-1 $1 $-1 $2 #",
+				"lump $-1 $-1 $3 $0 #",
+				"transform $-1 1 0 0 0 1 0 0 0 1 15.27672546982375934 -223.3501226607159253 0 1 no_rotate no_reflect no_shear #",
+				"shell $-1 $-1 $-1 $4 $-1 $1 #",
+				"face $-1 $-1 $5 $3 $-1 $6 forward double out #",
+				"loop $-1 $-1 $7 $4 #",
+				"plane-surface $-1 9.750740636698070674 2.966094623831469157 0 0 0 1 1 0 0 forward_v I I I I #",
+				"coedge $-1 $8 $9 $-1 $10 forward $5 $-1 #",
+				"coedge $-1 $11 $7 $-1 $12 forward $5 $-1 #",
+				"coedge $-1 $7 $13 $-1 $14 forward $5 $-1 #",
+				"edge $-1 $15 $16 $7 $17 forward #",
+				"coedge $-1 $18 $8 $-1 $19 forward $5 $-1 #",
+				"edge $-1 $16 $20 $8 $21 forward #",
+				"coedge $-1 $9 $22 $-1 $23 forward $5 $-1 #",
+				"edge $-1 $24 $15 $9 $25 forward #",
+				"vertex $-1 $10 $26 #",
+				"vertex $-1 $10 $27 #",
+				"straight-curve $-1 8.457383344332725983 4.380771426791326917 0 -0.5020843707428912506 -0.8648186426388568826 0 F 0 F 3.907787419987343469 #",
+				"coedge $-1 $22 $11 $-1 $28 forward $5 $-1 #",
+				"edge $-1 $20 $29 $11 $30 forward #",
+				"vertex $-1 $12 $31 #",
+				"straight-curve $-1 6.495344356571393973 1.001244014516672109 0 0.9073447653561567128 -0.4203872937908338381 0 F 0 F 3.430007711688748628 #",
+				"coedge $-1 $13 $18 $-1 $32 forward $5 $-1 #",
+				"edge $-1 $33 $24 $13 $34 forward #",
+				"vertex $-1 $23 $35 #",
+				"straight-curve $-1 10.12624389251496382 3.299322661464401563 0 -0.8392035002933501131 0.5438175108392420132 0 F 0 F 1.988624389196273157 #",
+				"point $-1 8.457383344332725983 4.380771426791326917 0 #",
+				"point $-1 6.495344356571393973 1.001244014516672109 0 #",
+				"edge $-1 $29 $36 $18 $37 forward #",
+				"vertex $-1 $19 $38 #",
+				"straight-curve $-1 9.607543898903429636 -0.4406876450818515423 0 0.7621231915421829983 0.6474320357485849886 0 F 0 F 4.349912713704284783 #",
+				"point $-1 9.607543898903429636 -0.4406876450818515423 0 #",
+				"edge $-1 $36 $33 $22 $39 forward #",
+				"vertex $-1 $32 $40 #",
+				"straight-curve $-1 8.885874506662787553 6.340897283004323981 0 0.3776126258984738859 -0.9259636627654775909 0 F 0 F 3.284766718011345787 #",
+				"point $-1 10.12624389251496382 3.299322661464401563 0 #",
+				"vertex $-1 $28 $41 #",
+				"straight-curve $-1 12.92271325920165737 2.375585198480365534 0 -0.3381567970133081968 0.9410897835136137202 0 F 0 F 2.801041304824904987 #",
+				"point $-1 12.92271325920165737 2.37558519848036509 0 #",
+				"straight-curve $-1 11.97552210326009003 5.011616553650725336 0 -0.9185901620222288733 0.3952114803949595689 0 F 0 F 3.363466891258232838 #",
+				"point $-1 8.885874506662787553 6.340897283004323981 0 #",
+				"point $-1 11.97552210326009003 5.011616553650725336 0 #",
+				"End-of-ACIS-data"));
+
+			this.Document.Entities.Add(surface);
+
+			this.AssertRoundtrip = (doc) =>
+			{
+				Surface result = doc.GetCadObject<Surface>(surface.Handle);
+
+				Assert.NotNull(result);
+				EntityComparator.IsEqual(surface, result);
+				Assert.Equal(surface.GetAcisText().TrimEnd(), result.GetAcisText().TrimEnd());
 			};
 		}
 
@@ -3411,6 +3468,29 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 
 				Assert.NotNull(result);
 				EntityComparator.IsEqual(wipeout, result);
+			};
+		}
+
+		public void LargeDictionary()
+		{
+			CadDictionary dictionary = new CadDictionary("LARGE_DICTIONARY");
+			for (int i = 0; i < 2000; i++)
+			{
+				XRecord record = new XRecord($"RECORD_{i}");
+				record.CreateEntry(90, i);
+				dictionary.Add(record);
+			}
+			this.Document.RootDictionary.Add(dictionary);
+
+			this.AssertRoundtrip = (doc) =>
+			{
+				Assert.True(doc.RootDictionary.TryGetEntry("LARGE_DICTIONARY", out CadDictionary result));
+				Assert.Equal(2000, result.EntryNames.Length);
+				for (int i = 0; i < 2000; i++)
+				{
+					Assert.True(result.TryGetEntry($"RECORD_{i}", out XRecord record));
+					Assert.Equal(i, Convert.ToInt32(record.Entries.Single().Value));
+				}
 			};
 		}
 
@@ -3565,6 +3645,27 @@ public abstract class WriterSingleObjectTests : IOTestsBase
 		public override string ToString()
 		{
 			return this.Name;
+		}
+
+		public void ViewportPreservesOrthographicUcs()
+		{
+			Viewport viewport = new Viewport
+			{
+				Center = new XYZ(100, 100, 0),
+				Width = 50,
+				Height = 50,
+				UcsOrthographicType = OrthographicType.Right
+			};
+			this.Document.PaperSpace.Layout.AddViewport(viewport);
+
+			this.AssertRoundtrip = doc =>
+			{
+				Viewport written = doc.GetCadObject<Viewport>(viewport.Handle);
+				Assert.NotNull(written);
+				OrthographicType expected = this.Format == CadFileFormat.DWG && doc.Header.Version < ACadVersion.AC1015
+					? OrthographicType.None : OrthographicType.Right;
+				Assert.Equal(expected, written.UcsOrthographicType);
+			};
 		}
 
 		public void ViewZoom()
